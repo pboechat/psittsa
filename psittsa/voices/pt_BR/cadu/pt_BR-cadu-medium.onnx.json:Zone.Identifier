@@ -1,0 +1,4 @@
+[ZoneTransfer]
+ZoneId=3
+ReferrerUrl=https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/cadu/medium
+HostUrl=https://huggingface.co/api/resolve-cache/models/rhasspy/piper-voices/b23e00315cccfa7360b3a7f89b95da786efc4656/pt%2Fpt_BR%2Fcadu%2Fmedium%2Fpt_BR-cadu-medium.onnx.json?download=true&etag=%22fedd776ac88886d2924880b2115511bbfe38f552%22

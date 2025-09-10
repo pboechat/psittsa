@@ -1,0 +1,136 @@
+body {
+    font-family: system-ui, Arial, sans-serif;
+    background: #0b1220;
+    color: #f5f7fb;
+}
+
+.container {
+    max-width: 900px;
+    margin: 2rem auto;
+    background: #111a2e;
+    padding: 1.5rem 2rem;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+h1,
+h2 {
+    margin: 0.5rem 0 1rem;
+}
+
+form {
+    display: grid;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+label {
+    font-size: 0.95rem;
+    opacity: 0.9;
+}
+
+textarea,
+select {
+    width: 100%;
+    border: 1px solid #314061;
+    background: #0e172b;
+    color: #eaf0ff;
+    border-radius: 8px;
+    padding: 0.75rem;
+}
+
+button {
+    background: #5b8cff;
+    border: none;
+    padding: 0.6rem 1rem;
+    border-radius: 8px;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #527ee6;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 0.6rem 0.5rem;
+    border-bottom: 1px solid #253353;
+    font-size: 0.95rem;
+}
+
+.status {
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    display: inline-block;
+}
+
+.queued {
+    background: #293555;
+}
+
+.processing {
+    background: #5b8cff;
+}
+
+.completed {
+    background: #19c37d;
+}
+
+.error {
+    background: #e45757;
+}
+
+.cancelled {
+    background: #666;
+}
+
+.actions button {
+    margin-right: 0.4rem;
+}
+
+/* Lay out action controls (download + audio) side-by-side */
+.actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.actions audio {
+    display: inline-block; /* override global block display */
+    margin-top: 0;         /* align with icon button */
+}
+
+.btn-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    background: #22335a;
+    color: #eaf0ff;
+    border: 1px solid #314061;
+}
+
+.btn-icon:hover {
+    background: #27406f;
+}
+
+.btn-icon svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+}
+
+audio {
+    display: block;
+    margin-top: 0.3rem;
+}

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>psiTTSa</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+  <div class="container">
+    <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
+      <img src="/static/mini-logo.png" alt="psiTTSa logo" style="height: 64px;">
+      <h1 style="margin: 0;">psiTTSa</h1>
+    </div>
+    <form id="tts-form">
+      <label for="engine">Engine</label>
+      <select id="engine" name="engine">
+        <option value="piper">Piper (neural)</option>
+        <option value="pyttsx3">System TTS (pyttsx3)</option>
+      </select>
+      <div id="voice-wrapper" style="display: none;">
+        <label for="voice">Voice</label>
+        <select id="voice" name="voice"></select>
+      </div>
+      <label for="text">Text</label>
+      <textarea id="text" name="text" rows="8" placeholder="Paste text here..."></textarea>
+      <div style="display:flex; align-items:center; gap:8px; margin: 4px 0;">
+        <span style="opacity:0.8; font-size: 0.9rem;">or</span>
+        <label for="url" style="margin:0;">URL</label>
+        <input id="url" name="url" type="url" placeholder="https://example.com/article" style="flex:1; padding:0.6rem; border-radius:8px; border:1px solid #314061; background:#0e172b; color:#eaf0ff;" />
+      </div>
+      <small style="opacity:0.7;">If a URL is provided and Text is empty, the page will be fetched and parsed to text (size limited).</small>
+      <button type="submit">Synthesize</button>
+    </form>
+    <h2>Requests</h2>
+    <table id="jobs-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Engine</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="jobs-body"></tbody>
+    </table>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+
+</html>

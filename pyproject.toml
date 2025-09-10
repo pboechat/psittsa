@@ -1,0 +1,52 @@
+[build-system]
+requires = [
+    "setuptools>=64",
+    "wheel"
+]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "psittsa"
+version = "0.1.0"
+description = "An offline TTS service with a simple web UI and REST API (Piper + pyttsx3)."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [
+    { name = "pboechat" }
+]
+keywords = ["tts", "text-to-speech", "fastapi", "piper", "pyttsx3"]
+dependencies = [
+    "fastapi==0.112.2",
+    "uvicorn[standard]==0.30.6",
+    "pyttsx3==2.90",
+    "pydantic==2.9.2",
+    "Jinja2==3.1.4",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+gpu = [
+    # install this to enable Piper with CUDA (and set use_gpu=true in config.json)
+    "onnxruntime-gpu>=1.14"
+]
+
+[project.urls]
+Homepage = "https://github.com/pboechat/psittsa"
+Repository = "https://github.com/pboechat/psittsa"
+
+[project.scripts]
+psittsa-webapp = "psittsa.webapp:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["psittsa", "psittsa.*"]
+
+[tool.setuptools.package-data]
+psittsa = [
+    "static/**/*",
+    "voices/**/*",
+    "bin/**/*",
+]
