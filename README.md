@@ -1,8 +1,7 @@
-# psiTTSa
-
 <img src="https://github.com/pboechat/psittsa/blob/main/psittsa/static/full-logo.png" alt="psiTTSa" height="256px"></img>
+===
 
-Offline text‑to‑speech service you can host at home. Web UI + REST API. Concurrency with cancel. MP3 outputs.
+An offline Text-To-Speech service you can host at home. Web UI + REST API. Concurrency with cancel. MP3 outputs.
 
 ## What's inside
 - FastAPI server with a simple Web UI
