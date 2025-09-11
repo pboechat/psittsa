@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "Psittsa TTS Player",
+  "version": "0.1.0",
+  "description": "Squawk! Highlight some text, right-click, and your loyal PsiTTSa parrot will squawk it back as speech!",
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "scripting",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "*://localhost/*",
+    "*://127.0.0.1/*"
+  ],
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "action": {
+    "default_title": "Psittsa TTS Player",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["contentScript.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

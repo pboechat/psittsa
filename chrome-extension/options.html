@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Psittsa Extension Settings</title>
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #111a2e;
+      --border: #314061;
+      --accent: #5b8cff;
+      --accent-hover: #527ee6;
+      --text: #f5f7fb;
+      --muted: #a7b4cc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 2rem 1.25rem 3rem;
+    }
+    .container {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--panel);
+      padding: 1.75rem 2rem 2.25rem;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    h1 { margin: 0; font-size: 1.9rem; letter-spacing: .5px; }
+    p.desc { margin: .3rem 0 1.4rem; font-size: .95rem; color: var(--muted); }
+    form { display: grid; gap: 1rem; }
+    label { font-size: 0.85rem; text-transform: uppercase; letter-spacing: .5px; opacity: .85; font-weight: 600; }
+    input[type=text], select {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: #0e172b;
+      color: #eaf0ff;
+      border-radius: 8px;
+      padding: 0.7rem 0.8rem;
+      font-size: 0.95rem;
+    }
+    input[type=text]:focus, select:focus { outline: 2px solid #3a5687; }
+    small { color: var(--muted); display: block; margin-top: .35rem; }
+    .inline { display: flex; align-items: flex-end; gap: .75rem; }
+    button, .btn-secondary {
+      background: var(--accent);
+      border: none;
+      padding: 0.65rem 1.1rem;
+      border-radius: 8px;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.95rem;
+      display: inline-flex;
+      align-items: center;
+      gap: .45rem;
+    }
+    button:hover, .btn-secondary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: #22335a; border: 1px solid var(--border); font-weight: 500; }
+    .btn-row { display:flex; gap:.8rem; flex-wrap:wrap; margin-top:.4rem; }
+    #status { font-size: .85rem; font-weight: 600; margin-top: .4rem; }
+    .footer { margin-top: 2rem; font-size: .7rem; opacity: .55; text-align: center; }
+    .two-col { display: grid; grid-template-columns: 1fr auto; gap: .75rem; }
+    @media (max-width: 640px) {
+      .two-col { grid-template-columns: 1fr; }
+      body { padding-top: 1.2rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div style="display:flex; align-items:center; gap:14px; margin-bottom:1.2rem;">
+      <img src="favicon.ico" alt="logo" style="height:48px; border-radius:10px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.4));">
+      <div>
+        <h1>Psittsa Extension</h1>
+        <p class="desc">Configure how the browser integrates with your Psittsa TTS service.</p>
+      </div>
+    </div>
+    <form>
+      <div>
+        <label for="serverBase">Server Base URL</label>
+        <input id="serverBase" type="text" placeholder="http://localhost:8000" autocomplete="off" />
+        <small>Include scheme and port. Example: http://localhost:8000</small>
+      </div>
+      <div class="two-col">
+        <div>
+          <label for="engine">Engine</label>
+          <select id="engine">
+            <option value="piper">piper</option>
+            <option value="pyttsx3">pyttsx3</option>
+          </select>
+        </div>
+        <div>
+          <label for="autoplay">Autoplay</label>
+          <select id="autoplaySelect">
+            <option value="true" selected>Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="voice">Voice (Piper)</label>
+        <div class="inline" style="align-items:flex-start;">
+          <select id="voice" style="flex:1; min-width:0;">
+            <option value="">(Default / First available)</option>
+          </select>
+          <button id="refreshVoices" type="button" class="btn-secondary" style="margin-top:0;">Refresh</button>
+        </div>
+        <small>List of discovered voices on the server (piper only).</small>
+      </div>
+      <div class="btn-row">
+        <button id="saveBtn" type="button">Save Settings</button>
+        <button id="testBtn" type="button" class="btn-secondary">Test Connection</button>
+        <div id="status"></div>
+      </div>
+    </form>
+    <div class="footer">Psittsa &middot; Extension Settings</div>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

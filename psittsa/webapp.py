@@ -1,8 +1,11 @@
 import argparse
 import json
+import os
 import re
 import subprocess
+import tempfile
 import threading
+import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -12,14 +15,23 @@ from typing import Any, Dict
 import pyttsx3
 import requests
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import Response as FastAPIResponse
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-# Base paths
+# Base paths & audio storage
 BASE_DIR = Path(__file__).resolve().parents[0]
-DATA_DIR = BASE_DIR / "data"
+# Audio output directory strategy:
+# 1. If env PSITTSA_AUDIO_DIR set, use it.
+# 2. Else use system temporary directory (e.g. /tmp/psittsa_audio) for ephemeral storage.
+_env_audio_dir = os.environ.get("PSITTSA_AUDIO_DIR")
+if _env_audio_dir:
+    DATA_DIR = Path(_env_audio_dir)
+else:
+    DATA_DIR = Path(tempfile.gettempdir()) / "psittsa_audio"
 VOICES_DIR = BASE_DIR / "voices"
 BIN_DIR = BASE_DIR / "bin"
 
@@ -32,14 +44,13 @@ else:  # Defaults
         "host": "0.0.0.0",
         "port": 8000,
         "concurrency": 2,
-        "use_gpu": False,
         "piper_binary": "bin/piper/linux_x86_64/piper",
         "ffmpeg_path": "ffmpeg",
     }
 
 # Concurrency / hardware
 MAX_WORKERS = int(CONFIG.get("concurrency", 2))
-# GPU usage now controlled via CLI flag --gpu (deprecated: config.json use_gpu key)
+# GPU usage is controlled via CLI flag --gpu
 USE_GPU = False  # set in main() after parsing command line
 
 # Piper binary resolution (prefer bundled resource inside package, allow absolute path)
@@ -55,6 +66,14 @@ FFMPEG = CONFIG.get("ffmpeg_path", "ffmpeg")
 
 # Piper voices catalog placeholder (populated at startup)
 PIPER_VOICES: Dict[str, Dict[str, str]] = {}
+
+# Audio retention / cleanup settings
+AUDIO_TTL_SECS = int(CONFIG.get("audio_ttl_seconds", 3600))  # default 1 hour
+AUDIO_CLEAN_INTERVAL_SECS = int(CONFIG.get(
+    "audio_clean_interval_seconds", max(30, min(300, AUDIO_TTL_SECS // 4 or 30))))
+
+_cleanup_stop_event = threading.Event()
+_cleanup_thread: threading.Thread | None = None
 
 # URL extraction / scraping limits
 MAX_EXTRACTED_TEXT = 1024 * 1024  # 1 MB
@@ -241,8 +260,15 @@ async def create_job(req: Request):
         raise HTTPException(
             status_code=400, detail="No text content to synthesize")
     job_id = uuid.uuid4().hex[:12]
-    job_rec: Dict[str, Any] = {"id": job_id, "engine": engine_name,
-                               "status": "queued", "result": None, "error": None}
+    job_rec: Dict[str, Any] = {
+        "id": job_id,
+        "engine": engine_name,
+        "status": "queued",
+        "result": None,
+        "error": None,
+        "created_at": time.time(),
+        "expires_at": time.time() + AUDIO_TTL_SECS,
+    }
     if url:
         job_rec["source_url"] = url
     if engine_name == "piper":
@@ -314,11 +340,135 @@ def cancel_job(job_id: str):
 
 
 @app.get("/audio/{job_id}.mp3")
-def get_audio(job_id: str):
+def get_audio(job_id: str, request: Request):
+    """Serve MP3 audio with optional HTTP Range (partial content) support.
+
+    If the client supplies a Range header (bytes=START-END), return 206 Partial Content
+    with appropriate Content-Range and Content-Length headers. Only single-range
+    requests are supported; multiple ranges return 416. If no Range header, the
+    entire file is streamed via FileResponse.
+    """
     path = DATA_DIR / f"{job_id}.mp3"
     if not path.exists():
+        # If job exists and was completed, mark it expired
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if job and job.get("status") == "completed":
+                job["status"] = "expired"
+                job["result"] = None
         raise HTTPException(status_code=404, detail="audio not found")
-    return FileResponse(str(path), media_type="audio/mpeg", filename=f"{job_id}.mp3")
+
+    range_header = request.headers.get("range") or request.headers.get("Range")
+    if not range_header:
+        # Full content response (framework's FileResponse includes Accept-Ranges automatically in newer Starlette,
+        # but we add it explicitly to be safe).
+        resp = FileResponse(
+            str(path), media_type="audio/mpeg", filename=f"{job_id}.mp3")
+        resp.headers["Accept-Ranges"] = "bytes"
+        return resp
+
+    # Example Range: bytes=0-1023 or bytes=1000- or bytes=-500 or bytes=0-0,-1 (multi)
+    if not range_header.startswith("bytes="):
+        raise HTTPException(
+            status_code=416, detail="Only 'bytes=' range supported")
+    byte_range_all = range_header.replace("bytes=", "").strip()
+    # Support multi-range by selecting only the first segment (simplifies implementation)
+    if "," in byte_range_all:
+        byte_range = byte_range_all.split(",", 1)[0].strip()
+    else:
+        byte_range = byte_range_all
+
+    file_size = path.stat().st_size
+    start: int | None = None
+    end: int | None = None
+
+    try:
+        parse_error = False
+        if byte_range.startswith("-"):
+            # suffix range: last N bytes
+            suffix_len = int(byte_range[1:])
+            if suffix_len <= 0:
+                parse_error = True
+            else:
+                if suffix_len > file_size:
+                    suffix_len = file_size
+                start = file_size - suffix_len
+                end = file_size - 1
+        else:
+            parts = byte_range.split("-")
+            if len(parts) != 2:
+                parse_error = True
+            else:
+                if parts[0]:
+                    start = int(parts[0])
+                if parts[1]:
+                    end = int(parts[1])
+                if start is None or start < 0:
+                    parse_error = True
+                elif start >= file_size:
+                    parse_error = True
+                if end is None or end >= file_size:
+                    end = file_size - 1
+                if end < start:
+                    parse_error = True
+    except Exception:
+        parse_error = True
+
+    if parse_error or start is None or end is None:
+        # Fallback gracefully to full content instead of 416 to be lenient with odd browser probes
+        resp = FileResponse(
+            str(path), media_type="audio/mpeg", filename=f"{job_id}.mp3")
+        resp.headers["Accept-Ranges"] = "bytes"
+        return resp
+
+    chunk_size = (end - start) + 1
+    headers = {
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(chunk_size),
+        "Content-Type": "audio/mpeg",
+    }
+
+    def iter_file_segment(p: Path, offset: int, length: int, block_size: int = 64 * 1024):
+        with p.open("rb") as f:
+            f.seek(offset)
+            remaining = length
+            while remaining > 0:
+                read_len = min(block_size, remaining)
+                data = f.read(read_len)
+                if not data:
+                    break
+                yield data
+                remaining -= len(data)
+
+    return StreamingResponse(iter_file_segment(path, start, chunk_size), status_code=206, headers=headers)
+
+
+@app.head("/audio/{job_id}.mp3")
+def head_audio(job_id: str):
+    """Lightweight HEAD endpoint used by clients to probe readiness of synthesized audio.
+
+    Returns 200 with Content-Length and Content-Type if the mp3 exists; 404 otherwise.
+    No body is sent, reducing bandwidth for polling clients.
+    """
+    path = DATA_DIR / f"{job_id}.mp3"
+    if not path.exists():
+        with jobs_lock:
+            job = jobs.get(job_id)
+            if job and job.get("status") == "completed":
+                job["status"] = "expired"
+                job["result"] = None
+        raise HTTPException(status_code=404, detail="audio not found")
+    try:
+        size = path.stat().st_size
+    except OSError:
+        raise HTTPException(status_code=404, detail="audio not found")
+    headers = {
+        "Content-Length": str(size),
+        "Content-Type": "audio/mpeg",
+        "Accept-Ranges": "bytes",
+    }
+    return Response(status_code=200, headers=headers)
 
 
 @app.get("/api/voices/piper")
@@ -363,21 +513,78 @@ def _extract_text_from_url(url: str) -> str:
     return text
 
 
+def _cleanup_old_audio():
+    now = time.time()
+    # Expire mp3 files past TTL
+    for mp3 in list(DATA_DIR.glob("*.mp3")):
+        try:
+            age = now - mp3.stat().st_mtime
+            if age > AUDIO_TTL_SECS:
+                job_id = mp3.stem
+                mp3.unlink(missing_ok=True)
+                with jobs_lock:
+                    j = jobs.get(job_id)
+                    if j and j.get("status") == "completed":
+                        j["status"] = "expired"
+                        j["result"] = None
+        except Exception:
+            pass
+    # Remove stale wav fragments if any
+    for wav in list(DATA_DIR.glob("*.wav")):
+        try:
+            if now - wav.stat().st_mtime > AUDIO_TTL_SECS:
+                wav.unlink(missing_ok=True)
+        except Exception:
+            pass
+    # Prune job dict of very old terminal jobs (optional)
+    with jobs_lock:
+        to_delete = []
+        for jid, rec in jobs.items():
+            if rec.get("status") in {"error", "expired", "cancelled"}:
+                exp_at = rec.get("expires_at") or 0
+                if now - exp_at > AUDIO_TTL_SECS:  # double TTL window
+                    to_delete.append(jid)
+        for jid in to_delete:
+            jobs.pop(jid, None)
+            job_futures.pop(jid, None)
+
+
+def _cleanup_loop():
+    try:
+        while not _cleanup_stop_event.is_set():
+            _cleanup_old_audio()
+            _cleanup_stop_event.wait(AUDIO_CLEAN_INTERVAL_SECS)
+    except Exception:
+        # Silent; could log if logging infra added
+        pass
+
+
+def _start_cleanup_thread():
+    global _cleanup_thread
+    if _cleanup_thread and _cleanup_thread.is_alive():
+        return
+    _cleanup_thread = threading.Thread(
+        target=_cleanup_loop, name="audio-cleanup", daemon=True)
+    _cleanup_thread.start()
+
+
 def main():
     import uvicorn
 
     parser = argparse.ArgumentParser(description="psittsa TTS service")
-    parser.add_argument("--gpu", action="store_true", help="Enable Piper with CUDA (requires onnxruntime-gpu and compatible NVIDIA drivers)")
-    parser.add_argument("--host", default=CONFIG.get("host", "0.0.0.0"), help="Host interface to bind (default from config.json or 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=int(CONFIG.get("port", 8000)), help="Port to listen on (default from config.json or 8000)")
+    parser.add_argument("--gpu", action="store_true",
+                        help="Enable Piper with CUDA (requires onnxruntime-gpu and compatible NVIDIA drivers)")
+    parser.add_argument("--host", default=CONFIG.get("host", "0.0.0.0"),
+                        help="Host interface to bind (default from config.json or 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=int(CONFIG.get("port", 8000)),
+                        help="Port to listen on (default from config.json or 8000)")
     args = parser.parse_args()
 
     global USE_GPU, PIPER_VOICES
     USE_GPU = args.gpu
-    if CONFIG.get("use_gpu") is not None:
-        # Silent deprecation note (could log instead if logging introduced)
-        pass
     PIPER_VOICES = _load_piper_voices()
+    # Start cleanup thread (daemon)
+    _start_cleanup_thread()
     uvicorn.run(app, host=args.host, port=args.port, reload=False)
 
 

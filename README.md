@@ -1,7 +1,7 @@
 <img src="https://github.com/pboechat/psittsa/blob/main/psittsa/static/full-logo.png" alt="psiTTSa" height="256px"></img>
 ===
 
-An offline Text-To-Speech service you can host at home. Web UI + REST API. Concurrency with cancel. MP3 outputs.
+An offline Text-To-Speech service you can host at home. Web UI + REST API + chrome-extension. Concurrency with cancel. MP3 outputs. Ephemeral temp storage + automatic audio cleanup.
 
 ## What's inside
 - FastAPI server with a simple Web UI
@@ -9,6 +9,10 @@ An offline Text-To-Speech service you can host at home. Web UI + REST API. Concu
 - Configurable concurrency (limit parallel synth jobs)
 - Queue + cancel (cancel queued or running `Piper` jobs)
 - MP3 output (via `ffmpeg`)
+- HTTP Range support for `/audio/{id}.mp3` (seek / progressive play)
+- `HEAD /audio/{id}.mp3` readiness probe (used by clients to avoid downloading early)
+- Automatic TTL-based cleanup of generated audio
+- Ephemeral storage in system temp dir by default (override with `PSITTSA_AUDIO_DIR`)
 
 ## Requirements
 - Python 3.9+
@@ -43,7 +47,24 @@ Server uses host/port from `config.json` (default `0.0.0.0:8000`).
 
 Open the Web UI: http://localhost:8000/
 
-Generated MP3s are written to the `data/` folder and served at `/audio/{id}.mp3`.
+Generated MP3s are written (by default) into a per-system temp folder such as `/tmp/psittsa_audio` and served at `/audio/{id}.mp3`.
+
+To persist audio across restarts, set a directory explicitly (env var wins over defaults):
+
+```bash
+export PSITTSA_AUDIO_DIR=/var/lib/psittsa/audio
+psittsa-webapp
+```
+
+Or in Docker:
+```bash
+docker run --rm -p 8000:8000 \
+  -e PSITTSA_AUDIO_DIR=/app/audio \
+  -v psittsa_audio:/app/audio \
+  psittsa:cpu
+```
+
+TTL (default 3600s) is configurable; after expiration files are removed and completed jobs transition to `expired`.
 
 ## Docker Usage
 
@@ -70,7 +91,8 @@ docker build -f Dockerfile.prod -t psittsa:cpu-prod .
 ### Run (CPU)
 ```bash
 docker run --rm -p 8000:8000 \
-  -v psittsa_data:/app/psittsa/data \
+  -e PSITTSA_AUDIO_DIR=/app/audio \
+  -v psittsa_audio:/app/audio \
   -v $(pwd)/voices:/app/psittsa/voices:ro \
   psittsa:cpu
 ```
@@ -97,14 +119,12 @@ Use the `--gpu` flag when launching the container (the flag is part of the entry
 ```bash
 docker run --rm -p 8000:8000 \
   --gpus all \
-  -v psittsa_data:/app/psittsa/data \
+  -e PSITTSA_AUDIO_DIR=/app/audio \
+  -v psittsa_audio:/app/audio \
   -v $(pwd)/voices:/app/psittsa/voices:ro \
   -v $(pwd)/config.json:/app/psittsa/config.json:ro \
   psittsa:gpu
 ```
-
-### Dev Containers
-A `.devcontainer` configuration (ignored by git by default) allows VS Code "Reopen in Container" for an editable environment.
 
 ### Multi-Arch Example (CPU image)
 ```bash
@@ -128,10 +148,10 @@ Edit `config.json` in the repo root:
   "host": "0.0.0.0",
   "port": 8000,
   "concurrency": 2,
-  // Deprecated: use_gpu moved to CLI flag --gpu (this key is ignored)
-  "use_gpu": false,
   "piper_binary": "bin/piper/linux_x86_64/piper",
-  "ffmpeg_path": "ffmpeg"
+  "ffmpeg_path": "ffmpeg",
+  "audio_ttl_seconds": 3600,
+  "audio_clean_interval_seconds": 120
 }
 ```
 
@@ -139,6 +159,9 @@ Notes:
 - `piper_binary` is resolved relative to the installed package (bundled files) first, then the repo root.
 - Voices are discovered dynamically by scanning `voices/` for `.onnx` files (recursively). If an adjacent `.onnx.json` exists, its metadata may be used to improve the display name.
 - Launch with `--gpu` (and install `onnxruntime-gpu`) to enable Piper `--cuda`.
+ - `audio_ttl_seconds`: how long (seconds) to keep synthesized MP3s before deleting.
+ - `audio_clean_interval_seconds`: frequency of the cleanup sweep (defaults to a fraction of TTL if omitted).
+ - Set `PSITTSA_AUDIO_DIR` env to override temp storage and persist audio.
 
 ## REST API
 -- POST `/api/tts`
@@ -149,7 +172,9 @@ Notes:
 - GET `/api/tts` → list jobs
 - GET `/api/tts/{id}` → job status
 - DELETE `/api/tts/{id}` → cancel job (Piper is terminated; pyttsx3 cancel is best‑effort)
-- GET `/audio/{id}.mp3` → MP3 file when completed
+ - GET `/audio/{id}.mp3` → MP3 file when completed
+   - Supports `Range: bytes=...` for partial content (single range primary; multi-range probes fallback to first).
+   - `HEAD /audio/{id}.mp3` readiness (404 until present). After cleanup, completed jobs become `expired` (404).
  - GET `/api/voices/piper` → list available Piper voices: `{ voices: [{ id, name }] }`
 
 ## Troubleshooting
@@ -158,4 +183,6 @@ Notes:
 - `ffmpeg` error: install `ffmpeg` and ensure it's in `PATH`.
 - `pyttsx3` no audio: install `espeak` on Linux.
 - Cancel: Piper jobs cancel immediately; pyttsx3 cancel is best‑effort.
+ - Audio disappeared: likely expired due to TTL. Increase `audio_ttl_seconds` or set persistent `PSITTSA_AUDIO_DIR`.
+ - 416 Range errors: malformed or multi-range; server now falls back gracefully when possible.
 

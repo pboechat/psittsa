@@ -2,7 +2,6 @@
     "host": "0.0.0.0",
     "port": 8000,
     "concurrency": 2,
-    "use_gpu": false,
     "piper_binary": "bin/piper/linux_x86_64/piper",
     "ffmpeg_path": "ffmpeg"
 }

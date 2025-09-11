@@ -27,7 +27,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gpu = [
-    # install this to enable Piper with CUDA (and set use_gpu=true in config.json)
+    # install this to enable Piper with CUDA support
     "onnxruntime-gpu>=1.14"
 ]
 
