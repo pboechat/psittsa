@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1.6
+# Multi-stage production GPU image for psittsa (Piper + CUDA via onnxruntime-gpu)
+# Builder uses python slim (only builds our wheel). Runtime uses NVIDIA CUDA base.
+
+########## Stage 1: Builder (CPU, builds universal wheel) ##########
+FROM python:3.11-slim AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential git && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY pyproject.toml README.md ./
+RUN pip install --upgrade pip build
+COPY psittsa ./psittsa
+RUN python -m build --wheel --no-isolation -o dist
+
+########## Stage 2: Runtime (GPU) ##########
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04 AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PSITTS_DATA_DIR=/app/psittsa/data
+
+# Install Python + runtime libs (Ubuntu base has no Python by default)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-venv python3-pip python3-distutils \
+    ffmpeg espeak-ng libasound2 ca-certificates && \
+    ln -sf /usr/bin/python3 /usr/bin/python && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Install our wheel + dependencies (including selecting onnxruntime-gpu at runtime via extra)
+# We install gpu dependency explicitly so that even if wheel did not include extras metadata it is present.
+COPY --from=builder /build/dist/*.whl /tmp/
+RUN pip install --upgrade pip && \
+    pip install onnxruntime-gpu && \
+    pip install /tmp/*.whl && \
+    rm -f /tmp/*.whl
+
+RUN useradd -m app && chown -R app:app /app
+USER app
+
+EXPOSE 8000
+CMD ["psittsa-webapp"]

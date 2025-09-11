@@ -1,0 +1,50 @@
+# syntax=docker/dockerfile:1.6
+# Multi-stage production (CPU) image for psittsa
+# Produces a smaller runtime image without build tooling or editable installs.
+
+########## Stage 1: Builder ##########
+FROM python:3.11-slim AS builder
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential git && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+# Copy only metadata first for layer caching
+COPY pyproject.toml README.md ./
+RUN pip install --upgrade pip build
+
+# Copy source and build wheel (pure python → py3-none-any)
+COPY psittsa ./psittsa
+RUN python -m build --wheel --no-isolation -o dist
+
+########## Stage 2: Runtime ##########
+FROM python:3.11-slim AS runtime
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PSITTS_DATA_DIR=/app/psittsa/data
+
+# Runtime-only system deps
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg espeak-ng libasound2 && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy & install built wheel (pulls declared dependencies fresh)
+COPY --from=builder /build/dist/*.whl /tmp/
+RUN pip install /tmp/*.whl && rm -f /tmp/*.whl
+
+# Non-root user for security
+RUN useradd -m app && chown -R app:app /app
+USER app
+
+EXPOSE 8000
+CMD ["psittsa-webapp"]

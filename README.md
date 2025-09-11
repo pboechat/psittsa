@@ -14,7 +14,7 @@ An offline Text-To-Speech service you can host at home. Web UI + REST API. Concu
 - Python 3.9+
 - `ffmpeg` in `PATH`
 - For `pyttsx3` on Linux: install espeak (`sudo apt install espeak`)
-- Optional GPU: install NVIDIA drivers and `onnxruntime-gpu`, then set `use_gpu: true` in `config.json`
+- Optional GPU: install NVIDIA drivers and `onnxruntime-gpu`, then start the app with the `--gpu` flag.
 
 ## Setup
 Install the package (adds the `psittsa-webapp` console script):
@@ -29,7 +29,8 @@ pip install .
 Pick one of the following from the project root:
 
 ```bash
-psittsa-webapp
+psittsa-webapp               # CPU
+psittsa-webapp --gpu         # GPU (requires onnxruntime-gpu + drivers)
 
 # or run the module directly
 python -m psittsa.webapp
@@ -44,6 +45,81 @@ Open the Web UI: http://localhost:8000/
 
 Generated MP3s are written to the `data/` folder and served at `/audio/{id}.mp3`.
 
+## Docker Usage
+
+You can run psittsa in containers. Two build variants:
+
+1. CPU-only (default `Dockerfile`)
+2. GPU-enabled (`Dockerfile.gpu`, CUDA + onnxruntime-gpu)
+
+For smaller production images (no build toolchain, no editable installs) use the multi-stage variants:
+
+3. Production CPU (`Dockerfile.prod`)
+4. Production GPU (`Dockerfile.gpu.prod`)
+
+### Build (CPU)
+```bash
+docker build -t psittsa:cpu .
+```
+
+### Build (CPU - production image)
+```bash
+docker build -f Dockerfile.prod -t psittsa:cpu-prod .
+```
+
+### Run (CPU)
+```bash
+docker run --rm -p 8000:8000 \
+  -v psittsa_data:/app/psittsa/data \
+  -v $(pwd)/voices:/app/psittsa/voices:ro \
+  psittsa:cpu
+```
+Open: http://localhost:8000/
+
+If you bundled voices inside the package and don't need an external voices mount:
+```bash
+docker run --rm -p 8000:8000 psittsa:cpu
+```
+
+### Build (GPU)
+Requires NVIDIA drivers + nvidia-container-toolkit.
+```bash
+docker build -f Dockerfile.gpu -t psittsa:gpu .
+```
+
+### Build (GPU - production image)
+```bash
+docker build -f Dockerfile.gpu.prod -t psittsa:gpu-prod .
+```
+
+### Run (GPU)
+Use the `--gpu` flag when launching the container (the flag is part of the entrypoint script):
+```bash
+docker run --rm -p 8000:8000 \
+  --gpus all \
+  -v psittsa_data:/app/psittsa/data \
+  -v $(pwd)/voices:/app/psittsa/voices:ro \
+  -v $(pwd)/config.json:/app/psittsa/config.json:ro \
+  psittsa:gpu
+```
+
+### Dev Containers
+A `.devcontainer` configuration (ignored by git by default) allows VS Code "Reopen in Container" for an editable environment.
+
+### Multi-Arch Example (CPU image)
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t youruser/psittsa:cpu --push .
+```
+
+### Production Tips
+- Add `--restart unless-stopped` for long-running service.
+- Use a reverse proxy (Traefik / Nginx) to terminate TLS.
+- Persist data with the named volume (`psittsa_data`).
+- Mount `voices/` read-only so updating models doesn’t require rebuild.
+ - Prefer `*-prod` images in deployment (smaller, fewer packages).
+ - Add a health check (e.g., `HEALTHCHECK CMD curl -f http://localhost:8000/api/tts || exit 1`) if you introduce a lightweight status endpoint.
+
+
 ## Configuration
 Edit `config.json` in the repo root:
 
@@ -52,6 +128,7 @@ Edit `config.json` in the repo root:
   "host": "0.0.0.0",
   "port": 8000,
   "concurrency": 2,
+  // Deprecated: use_gpu moved to CLI flag --gpu (this key is ignored)
   "use_gpu": false,
   "piper_binary": "bin/piper/linux_x86_64/piper",
   "ffmpeg_path": "ffmpeg"
@@ -61,7 +138,7 @@ Edit `config.json` in the repo root:
 Notes:
 - `piper_binary` is resolved relative to the installed package (bundled files) first, then the repo root.
 - Voices are discovered dynamically by scanning `voices/` for `.onnx` files (recursively). If an adjacent `.onnx.json` exists, its metadata may be used to improve the display name.
-- Set `use_gpu` to `true` and install `onnxruntime-gpu` to enable Piper `--cuda`.
+- Launch with `--gpu` (and install `onnxruntime-gpu`) to enable Piper `--cuda`.
 
 ## REST API
 -- POST `/api/tts`

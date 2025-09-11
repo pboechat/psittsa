@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1.6
+# GPU-enabled image for psittsa (Piper with CUDA via onnxruntime-gpu)
+# Requires: Host with NVIDIA drivers + nvidia-container-toolkit.
+# Build args:
+#   BASE_IMAGE - change if you want a different CUDA runtime/tag
+ARG BASE_IMAGE=nvidia/cuda:12.4.1-runtime-ubuntu22.04
+FROM ${BASE_IMAGE} as base
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# Install Python + system deps needed for audio & building wheels
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       python3 python3-venv python3-pip python3-dev \
+       ffmpeg espeak-ng curl git build-essential libasound2-dev \
+    && ln -sf /usr/bin/python3 /usr/bin/python \
+    && rm -rf /var/lib/apt/lists/*
+
+# Non-root user (consistent with dev container conventions)
+ARG USERNAME=vscode
+ARG USER_UID=1000
+ARG USER_GID=$USER_UID
+RUN groupadd --gid $USER_GID $USERNAME \
+    && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME \
+    && mkdir -p /home/$USERNAME/.local/bin \
+    && chown -R $USERNAME:$USERNAME /home/$USERNAME
+
+WORKDIR /app
+
+# Copy dependency metadata for layer caching
+COPY pyproject.toml README.md ./
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir -e .[gpu]
+
+# Copy source & reinstall (ensures package data included)
+COPY psittsa ./psittsa
+RUN pip install -e .[gpu]
+
+ENV PSITTS_DATA_DIR=/app/psittsa/data
+
+EXPOSE 8000
+USER $USERNAME
+CMD ["psittsa-webapp"]
